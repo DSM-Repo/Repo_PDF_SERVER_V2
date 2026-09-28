@@ -8,7 +8,6 @@ const config = loadConfig()
 const repoApi = createRepoApi({
   apiUrl: config.apiUrl,
   timeoutMs: config.apiTimeoutMs,
-  fetchConcurrency: config.fetchConcurrency,
 })
 const pdfRenderer = createPdfRenderer({
   timeoutMs: config.renderTimeoutMs,

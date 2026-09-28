@@ -14,7 +14,6 @@ services:
       API_TIMEOUT_MS: ${API_TIMEOUT_MS:-10000}
       RENDER_TIMEOUT_MS: ${RENDER_TIMEOUT_MS:-180000}
       MAX_CONCURRENT_RENDERS: ${MAX_CONCURRENT_RENDERS:-2}
-      FETCH_CONCURRENCY: ${FETCH_CONCURRENCY:-5}
     # 크롬이 /dev/shm을 많이 쓴다. (--disable-dev-shm-usage 와 함께 여유를 둔다)
     shm_size: 512mb
     healthcheck:

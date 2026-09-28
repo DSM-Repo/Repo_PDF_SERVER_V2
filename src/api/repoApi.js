@@ -1,7 +1,5 @@
 import { HttpError } from '../errors.js'
 
-const SEARCH_PAGE_SIZE = 100
-
 // 백엔드가 준 상태 코드 중 호출자에게 그대로 넘겨도 되는 것들
 const PASS_THROUGH_STATUSES = new Set([400, 401, 403, 404])
 
@@ -11,7 +9,7 @@ const PASS_THROUGH_STATUSES = new Set([400, 401, 403, 404])
  * 이 서버는 따로 인증하지 않는다. 호출자가 보낸 Authorization 헤더를 그대로 백엔드에 넘기고,
  * 권한 판단은 백엔드가 한다. (Whopper-JR과 같은 방식)
  */
-export function createRepoApi({ apiUrl, timeoutMs, fetchConcurrency }) {
+export function createRepoApi({ apiUrl, timeoutMs }) {
   async function request(path, authorization, searchParams) {
     const url = new URL(path, apiUrl)
     for (const [key, value] of Object.entries(searchParams ?? {})) {
@@ -60,45 +58,12 @@ export function createRepoApi({ apiUrl, timeoutMs, fetchConcurrency }) {
   }
 
   /**
-   * 레주메북용. 한 학년도에 공개된 이력서를 모두 가져온다.
-   *
-   * 백엔드에 "한 번에 전부" API가 없어서 검색 API로 학생 id를 모은 뒤 한 명씩 조회한다.
-   * grade를 주면 공개 당시 학년(year)으로 한 번 더 거른다.
+   * 레주메북용. 한 학년도(와 학년·전공)에 공개된 이력서를 본문까지 한 번에 가져온다.
+   * 필터와 학번순 정렬은 백엔드(GET /library/book)가 한다.
    */
   async function getLibraryBook(authorization, { date, grade, major }) {
-    const studentIds = []
-    for (let page = 0; ; page += 1) {
-      const result = await request('library/search', authorization, {
-        date,
-        major,
-        page,
-        size: SEARCH_PAGE_SIZE,
-      })
-      const content = result?.content ?? []
-      studentIds.push(...content.map((item) => item.studentId))
-
-      if (content.length === 0 || studentIds.length >= (result.totalElements ?? 0)) {
-        break
-      }
-    }
-
-    const resumes = await mapWithConcurrency(studentIds, fetchConcurrency, async (studentId) => {
-      try {
-        return await request(`library/${encodeURIComponent(studentId)}`, authorization)
-      } catch (error) {
-        // 목록을 받은 뒤 그 사이 비공개로 바뀐 이력서는 빼고 계속 만든다.
-        if (error instanceof HttpError && error.status === 404) {
-          return null
-        }
-        throw error
-      }
-    })
-
-    return resumes
-      .filter(Boolean)
-      .filter((resume) => grade === undefined || resume.year === grade)
-      .map(toResumeView)
-      .sort(compareByStudentNumber)
+    const resumes = await request('library/book', authorization, { date, grade, major })
+    return (Array.isArray(resumes) ? resumes : []).map(toResumeView)
   }
 
   return { getMyResume, getLibraryResume, getLibraryBook }
@@ -135,24 +100,4 @@ export function toResumeView(resume) {
       content: page.content ?? '',
     })),
   }
-}
-
-function compareByStudentNumber(a, b) {
-  return a.studentNumber.localeCompare(b.studentNumber) || a.name.localeCompare(b.name, 'ko')
-}
-
-async function mapWithConcurrency(items, limit, mapper) {
-  const results = new Array(items.length)
-  let next = 0
-
-  async function worker() {
-    while (next < items.length) {
-      const index = next
-      next += 1
-      results[index] = await mapper(items[index])
-    }
-  }
-
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return results
 }

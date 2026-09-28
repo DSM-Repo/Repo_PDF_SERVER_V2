@@ -46,8 +46,6 @@ export function loadConfig() {
     renderTimeoutMs: readNumber('RENDER_TIMEOUT_MS', 1000 * 60 * 3),
     // 동시에 돌리는 PDF 변환 수. 크롬 탭 하나가 메모리를 꽤 먹는다.
     maxConcurrentRenders: readNumber('MAX_CONCURRENT_RENDERS', 2),
-    // 레주메북을 만들 때 동시에 가져오는 이력서 수
-    fetchConcurrency: readNumber('FETCH_CONCURRENCY', 5),
     chromeExecutablePath: process.env.PUPPETEER_EXECUTABLE_PATH?.trim() || undefined,
   })
 }

@@ -58,12 +58,14 @@ function startFakeBackend() {
     if (url.pathname.startsWith('/api/resume/')) {
       return send(404, { message: 'Not Found', status: 404, description: '이력서를 찾을 수 없습니다.' })
     }
-    if (url.pathname === '/api/library/search') {
-      // 페이징이 도는지 보려고 한 쪽에 두 명씩만 준다. (실제 서버는 size를 따른다)
-      const ids = [1, 2, 3, 99]
-      const page = Number(url.searchParams.get('page'))
-      const content = ids.slice(page * 2, page * 2 + 2).map((studentId) => ({ studentId }))
-      return send(200, { content, totalElements: ids.length })
+    if (url.pathname === '/api/library/book') {
+      // 실제 백엔드처럼 학년도·학년으로 거르고 학번순으로 준다.
+      const grade = url.searchParams.get('grade')
+      const book = Object.values(LIBRARY)
+        .filter((resume) => url.searchParams.get('date') === String(resume.date))
+        .filter((resume) => !grade || String(resume.year) === grade)
+        .sort((a, b) => a.studentNumber.localeCompare(b.studentNumber))
+      return send(200, book)
     }
     const libraryMatch = /^\/api\/library\/(\d+)$/.exec(url.pathname)
     if (libraryMatch) {
@@ -86,7 +88,7 @@ describe('PDF 서버 라우트', () => {
 
   before(async () => {
     backend = await startFakeBackend()
-    const repoApi = createRepoApi({ apiUrl: `${backend.url}/`, timeoutMs: 2_000, fetchConcurrency: 2 })
+    const repoApi = createRepoApi({ apiUrl: `${backend.url}/`, timeoutMs: 2_000 })
     const pdfRenderer = {
       render: async (html) => {
         rendered.push(html)
@@ -153,17 +155,17 @@ describe('PDF 서버 라우트', () => {
     assert.equal((await get('/resume/other')).status, 404)
   })
 
-  it('레주메북: 전 페이지를 모으고, 학년으로 거르고, 학번순으로 정렬한다', async () => {
+  it('레주메북: 백엔드 레주메북 API를 한 번만 부르고, 받은 순서대로 그린다', async () => {
     backend.requests.length = 0
-    const response = await get('/library/book?date=2026&grade=2')
+    const response = await get('/library/book?date=2026&grade=2&major=백엔드')
     assert.equal(response.status, 200)
 
-    const searchPages = backend.requests.filter((request) => request.path === '/api/library/search')
-    assert.deepEqual(searchPages.map((request) => request.query.page), ['0', '1'])
-    assert.equal(searchPages[0].query.date, '2026')
+    assert.equal(backend.requests.length, 1)
+    assert.equal(backend.requests[0].path, '/api/library/book')
+    assert.deepEqual(backend.requests[0].query, { date: '2026', grade: '2', major: '백엔드' })
 
     const html = rendered.at(-1)
-    assert.ok(html.indexOf('가학생') < html.indexOf('다학생'), '학번순 정렬')
+    assert.ok(html.indexOf('가학생') < html.indexOf('다학생'), '학번순')
     assert.ok(!html.includes('나학생'), '3학년은 빠져야 한다')
     assert.match(html, /2026학년도 레주메북/)
   })

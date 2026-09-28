@@ -24,7 +24,7 @@ REPO V2 이력서를 PDF로 변환하는 서버입니다.
 | GET | `/health` | 헬스 체크 | - |
 | GET | `/resume/:resumeId` | 내 이력서 PDF (학생 본인) | `GET /resume/{resumeId}`, `GET /user` |
 | GET | `/library/:studentId` | 도서관에 공개된 학생 이력서 PDF | `GET /library/{studentId}` |
-| GET | `/library/book?date=2026&grade=2&major=백엔드` | 학년도 레주메북 PDF (표지 + 목차 + 공개 이력서 전체, 학번순) | `GET /library/search`, `GET /library/{studentId}` |
+| GET | `/library/book?date=2026&grade=2&major=백엔드` | 학년도 레주메북 PDF (표지 + 목차 + 공개 이력서 전체, 학번순) | `GET /library/book` |
 
 - `date`(필수): 공개된 학년도. `grade`(선택): 공개 당시 학년(1~3). `major`(선택): 전공 이름.
 - 이력서 한 쪽은 항상 PDF 한 쪽입니다. 넘치는 내용은 잘리며, 레주메북 목차의 쪽 번호가 이 규칙을 전제로 계산됩니다.
@@ -65,7 +65,6 @@ docker compose up -d --build
 | `API_TIMEOUT_MS` | `10000` | 백엔드 API 한 건 타임아웃 |
 | `RENDER_TIMEOUT_MS` | `180000` | PDF 한 건 변환 타임아웃 |
 | `MAX_CONCURRENT_RENDERS` | `2` | 동시 PDF 변환 수 |
-| `FETCH_CONCURRENCY` | `5` | 레주메북 생성 시 동시 이력서 조회 수 |
 | `PUPPETEER_EXECUTABLE_PATH` | (puppeteer 내장 크롬) | 크롬 경로. Docker 이미지는 `/usr/bin/chromium` |
 
 ## 보안
