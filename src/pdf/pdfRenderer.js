@@ -2,6 +2,7 @@ import { isIP } from 'node:net'
 import puppeteer from 'puppeteer'
 
 import { HttpError } from '../errors.js'
+import { fitSheetsToPage } from '../render/fitSheets.js'
 
 // HTML이 불러와도 되는 리소스 종류. 스크립트·iframe·XHR 같은 건 필요 없으니 막는다.
 const ALLOWED_RESOURCE_TYPES = new Set(['document', 'stylesheet', 'image', 'font'])
@@ -70,6 +71,8 @@ export function createPdfRenderer({ timeoutMs, maxConcurrent, executablePath }) 
         await page.setContent(html, { waitUntil: ['load', 'networkidle0'], timeout: timeoutMs })
         await page.evaluate(() => document.fonts.ready)
         await page.emulateMediaType('print')
+        // 인쇄 모양으로 바꾼 뒤에 재야 실제 PDF 높이와 맞는다.
+        await page.evaluate(fitSheetsToPage)
 
         return await page.pdf({ ...PDF_OPTIONS, timeout: timeoutMs })
       } catch (error) {

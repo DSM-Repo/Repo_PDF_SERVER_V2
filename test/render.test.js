@@ -4,7 +4,13 @@ import { describe, it } from 'node:test'
 import { toResumeView } from '../src/api/repoApi.js'
 import { isPrivateHost } from '../src/pdf/pdfRenderer.js'
 import { renderInline, renderMarkdown } from '../src/render/markdown.js'
-import { TOC_ROWS_PER_PAGE, buildBookIndex, renderResumeDocument, resumePagesOf } from '../src/render/template.js'
+import {
+  TOC_ROWS_PER_PAGE,
+  buildBookIndex,
+  readProjectImageSize,
+  renderResumeDocument,
+  resumePagesOf,
+} from '../src/render/template.js'
 
 describe('markdown', () => {
   it('프런트와 같은 줄 문법을 지원한다', () => {
@@ -42,6 +48,24 @@ describe('markdown', () => {
 
   it('이미지는 실제 이미지로 그린다', () => {
     assert.equal(renderInline('![사진](https://a.com/x.png)'), '<img class="md-image" src="https://a.com/x.png" alt="사진">')
+  })
+
+  it('에디터에서 정한 이미지 크기를 쪽 너비 비율대로 옮긴다', () => {
+    assert.equal(
+      renderInline('![사진](https://a.com/x.png){width=200 height=100} 뒤'),
+      '<img class="md-image md-image-sized" src="https://a.com/x.png" alt="사진" ' +
+        'style="width: calc(200 * 210mm / 551); height: calc(100 * 210mm / 551)"> 뒤',
+    )
+  })
+
+  it('범위를 벗어난 크기 표기는 지우고 기본 크기로 그린다', () => {
+    for (const size of ['{width=999 height=100}', '{width=10 height=100}', '{width=1;color:red height=100}', '{width=}']) {
+      assert.equal(
+        renderInline(`![사진](https://a.com/x.png)${size}`),
+        '<img class="md-image" src="https://a.com/x.png" alt="사진">',
+        size,
+      )
+    }
   })
 })
 
@@ -91,6 +115,46 @@ describe('template', () => {
     assert.ok(!html.includes('<b>x</b>'))
     assert.ok(!html.includes('"><script>'))
     assert.ok(!html.includes('<li><i></li>'))
+  })
+
+  const projectDocument = (project, content = '') =>
+    renderResumeDocument(
+      toResumeView({ pages: [{ index: 0, type: 'PROFILE', content: '' }, { index: 1, type: 'PROJECT', project, content }] }),
+    )
+
+  it('프로젝트 기간의 Java Date 문자열은 날짜로 바꾼다', async () => {
+    const html = await projectDocument({
+      name: 'A',
+      startDate: 'Mon Nov 03 00:00:00 GMT 2025',
+      endDate: 'Fri Jun 5 00:00:00 KST 2026',
+    })
+    assert.match(html, /<p class="meta">2025\.11\.03 ~ 2026\.06\.05<\/p>/)
+  })
+
+  it('프로젝트 기간의 다른 값은 그대로 둔다', async () => {
+    const html = await projectDocument({ name: 'A', startDate: '2025-03-01', endDate: '진행 중' })
+    assert.match(html, /<p class="meta">2025\.03\.01 ~ 진행 중<\/p>/)
+  })
+
+  it('대표 이미지 크기 주석을 본문에서 떼어낸다', () => {
+    assert.deepEqual(readProjectImageSize('<!-- repo:project-image-size=160x120 -->\n본문'), {
+      content: '본문',
+      imageSize: { width: 160, height: 120 },
+    })
+    assert.deepEqual(readProjectImageSize('<!-- repo:project-image-size=200x200 -->\n본문'), { content: '본문' })
+    assert.deepEqual(readProjectImageSize('본문 <!-- repo:project-image-size=80x80 -->'), {
+      content: '본문 <!-- repo:project-image-size=80x80 -->',
+    })
+  })
+
+  it('대표 이미지 크기를 기본 크기 비율대로 그린다', async () => {
+    const html = await projectDocument(
+      { name: 'A', imageUrl: 'https://a.com/x.png' },
+      '<!-- repo:project-image-size=160x120 -->\n# 본문',
+    )
+    assert.ok(!html.includes('repo:project-image-size'))
+    assert.match(html, /class="sheet-header project-image-sized" style="--project-image-width: 176px; --project-image-height: 132px"/)
+    assert.match(html, /<h1>본문<\/h1>/)
   })
 
   it('포트폴리오 URL이 있으면 QR을 그린다', async () => {

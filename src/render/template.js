@@ -31,7 +31,7 @@ export async function renderResumeDocument(resume) {
 /**
  * 레주메북: 표지 → 목차 → 학생별 이력서.
  *
- * 이력서 한 쪽은 항상 PDF 한 쪽이라(.sheet가 A4 고정 크기에 넘침을 자른다)
+ * 이력서 한 쪽은 항상 PDF 한 쪽이라(.sheet가 A4 고정 크기이고, 넘치는 쪽은 그 쪽만 줄인다)
  * 렌더링 전에 쪽 번호를 계산해 목차에 적을 수 있다.
  */
 export async function renderBookDocument(resumes, { title, subtitle }) {
@@ -156,13 +156,46 @@ async function renderProfileSheet(resume, page, pageNumber) {
 </section>`
 }
 
+// 프런트는 프로젝트 대표 이미지 크기를 본문 맨 앞 주석으로 저장한다. (프런트 shared/lib/projectImageSize.ts)
+const PROJECT_IMAGE_SIZE_PATTERN = /^<!-- repo:project-image-size=([^\r\n]*?) -->(?:\r?\n)?/
+const MIN_PROJECT_IMAGE_SIZE = 40
+const MAX_PROJECT_IMAGE_SIZE = 160
+// PDF 대표 이미지 기본 크기(88px)가 프런트 기본 크기(80px)에 대응한다. 정한 크기도 같은 비율로 옮긴다.
+function toPdfProjectImagePx(frontPx) {
+  return Math.round((frontPx * 88) / 80)
+}
+
+// 본문에서 크기 주석을 떼어내고, 올바른 크기면 함께 돌려준다.
+export function readProjectImageSize(content) {
+  const metadata = PROJECT_IMAGE_SIZE_PATTERN.exec(content)
+  if (!metadata) {
+    return { content }
+  }
+
+  const dimensions = /^(\d{2,3})x(\d{2,3})$/.exec(metadata[1])
+  const imageSize = dimensions ? { width: Number(dimensions[1]), height: Number(dimensions[2]) } : undefined
+  const valid =
+    imageSize &&
+    [imageSize.width, imageSize.height].every((value) => value >= MIN_PROJECT_IMAGE_SIZE && value <= MAX_PROJECT_IMAGE_SIZE)
+
+  return {
+    content: content.slice(metadata[0].length),
+    ...(valid ? { imageSize } : {}),
+  }
+}
+
 function renderProjectSheet(page, pageNumber) {
   const project = page.project ?? {}
   const period = [project.startDate, project.endDate].filter(Boolean).map(formatDate).join(' ~ ')
+  const { content, imageSize } = readProjectImageSize(page.content)
+  // 크기는 범위를 검사한 정수만 들어오므로 style에 그대로 넣어도 된다.
+  const headerStyle = imageSize
+    ? ` style="--project-image-width: ${toPdfProjectImagePx(imageSize.width)}px; --project-image-height: ${toPdfProjectImagePx(imageSize.height)}px"`
+    : ''
 
   return `
 <section class="sheet sheet-project">
-  <header class="sheet-header">
+  <header class="sheet-header${imageSize ? ' project-image-sized' : ''}"${headerStyle}>
     ${renderImage(project.imageUrl, 'project-image', '')}
     <div class="identity">
       <h1 class="project-title">${escapeHtml(project.name || '프로젝트')}</h1>
@@ -173,7 +206,7 @@ function renderProjectSheet(page, pageNumber) {
   ${project.summary?.trim() ? `<section class="intro-box">${renderInline(project.summary.trim())}</section>` : ''}
 
   <section class="content-section">
-    <div class="markdown">${renderMarkdown(page.content)}</div>
+    <div class="markdown">${renderMarkdown(content)}</div>
   </section>
   <span class="page-number">${pageNumber}</span>
 </section>`
@@ -208,9 +241,31 @@ async function renderPortfolioQr(portfolioUrl) {
   return `<a class="qr" href="${escapeHtml(href)}">${svg}<span>Portfolio</span></a>`
 }
 
-// LocalDate(2025-03-01) → 2025.03.01
+const JAVA_DATE_MONTHS = {
+  Jan: '01',
+  Feb: '02',
+  Mar: '03',
+  Apr: '04',
+  May: '05',
+  Jun: '06',
+  Jul: '07',
+  Aug: '08',
+  Sep: '09',
+  Oct: '10',
+  Nov: '11',
+  Dec: '12',
+}
+const JAVA_DATE_PATTERN = /^[A-Z][a-z]{2} ([A-Z][a-z]{2}) (\d{1,2}) \d{2}:\d{2}:\d{2} [A-Z]{2,5} (\d{4})$/
+
+// 기간은 학생이 적은 문자열이다. LocalDate(2025-03-01) → 2025.03.01
+// 옛 데이터에는 Java Date.toString() 값("Mon Nov 03 00:00:00 GMT 2025")이 그대로 남아 있어 2025.11.03으로 바꾼다.
 function formatDate(value) {
-  return String(value).replaceAll('-', '.')
+  const text = String(value).trim()
+  const javaDate = JAVA_DATE_PATTERN.exec(text)
+  if (javaDate && JAVA_DATE_MONTHS[javaDate[1]]) {
+    return `${javaDate[3]}.${JAVA_DATE_MONTHS[javaDate[1]]}.${javaDate[2].padStart(2, '0')}`
+  }
+  return text.replaceAll('-', '.')
 }
 
 function renderDocument(title, body) {
